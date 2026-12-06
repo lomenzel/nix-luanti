@@ -55,7 +55,7 @@ let
       paths = lib.singleton (
         finalLuanti.overrideAttrs (old: {
           patches = lib.lists.unique (
-            old.patches
+            (old.patches or [ ])
             ++ (
               if texturePacks == [ ] then
                 [ ]
