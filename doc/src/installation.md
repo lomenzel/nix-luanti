@@ -5,13 +5,7 @@ Add the nix-luanti input to your flake:
 ```nix
 { inputs = {
     # other inputs
-    nix-luanti = {
-      type = "gitlab";
-      owner = "leonard";
-      repo = "nix-luanti";
-      host = "git.menzel.lol";
-      ref = "main";
-    };
+    nix-luanti.url = "github:lomenzel/nix-luanti";
   };
   # the rest of your flake
 }
