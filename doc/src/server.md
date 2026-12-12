@@ -27,6 +27,7 @@ services.luanti.servers = with pkgs.luantiPackages; {
       port = 30001;
       mods = with pkgs-unstable.luantiPackages.mods; [
         waypoints
+        nether_by_PilzAdam                         # If duplicate package names use format {package}_by_{author}
       ];
       config = {
         only_peaceful_mobs = true;
