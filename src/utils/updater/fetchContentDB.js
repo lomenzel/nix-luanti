@@ -9,10 +9,71 @@ const TIME_LIMIT_MINUTES = 45;
 const START_TIME = Date.now();
 const TIME_LIMIT_MS = TIME_LIMIT_MINUTES * 60 * 1000;
 
+const REQUEST_TIMEOUT_MS = 15_000;
+const REQUEST_INTERVAL_MS = 1_000;
+const MAX_RETRIES = 4;
+const RETRY_BASE_DELAY_MS = 1_000;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let nextRequestAt = 0;
+
+// Reserve request start times so concurrent calls cannot create a burst.
+function waitForRequestSlot() {
+  const now = Date.now();
+  const requestAt = Math.max(now, nextRequestAt);
+  nextRequestAt = requestAt + REQUEST_INTERVAL_MS;
+  const delay = requestAt - now;
+  return delay > 0 ? sleep(delay) : Promise.resolve();
+}
+
+function getRetryAfterMs(res) {
+  const value = res.headers.get("retry-after");
+  if (!value) return null;
+
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) {
+    return Math.max(0, seconds * 1000);
+  }
+
+  const date = Date.parse(value);
+  return Number.isNaN(date) ? null : Math.max(0, date - Date.now());
+}
+
 async function fetchJSON(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status} on ${url}`);
-  return await res.json();
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
+    await waitForRequestSlot();
+
+    let res;
+    try {
+      res = await fetch(url, {
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      if (res.ok) return await res.json();
+    } catch (error) {
+      const isTimeout =
+        error.name === "TimeoutError" || error.name === "AbortError";
+      if (attempt < MAX_RETRIES && isTimeout) {
+        await sleep(RETRY_BASE_DELAY_MS * 2 ** attempt);
+        continue;
+      }
+      throw error;
+    }
+
+    if (res.status === 429 && attempt < MAX_RETRIES) {
+      const retryAfter = getRetryAfterMs(res);
+      const delay = Math.max(
+        retryAfter ?? 0,
+        RETRY_BASE_DELAY_MS * 2 ** attempt,
+      );
+      console.warn(
+        `[CONTENT_DB] HTTP 429 on ${url}. Retrying in ${delay}ms...`,
+      );
+      await sleep(delay);
+      continue;
+    }
+
+    if (!res.ok) throw new Error(`HTTP ${res.status} on ${url}`);
+  }
 }
 
 function deepSort(obj) {
